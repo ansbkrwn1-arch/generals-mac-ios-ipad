@@ -15,7 +15,27 @@ jobs:
         with:
           submodules: recursive
       - name: Install tools
-        run: brew install cmake ninja meson pkgconf xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          command -v ninja >/dev/null || brew install ninja
+          command -v pkg-config >/dev/null || brew install pkgconf
+          if ! command -v meson >/dev/null; then
+            python3 -m venv /tmp/venv
+            /tmp/venv/bin/pip install meson
+            sudo ln -sf /tmp/venv/bin/meson /usr/local/bin/meson
+          fi
+          if ! command -v xcodegen >/dev/null; then
+            curl -L -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+            unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dl
+            sudo cp -R /tmp/xcodegen-dl/xcodegen /usr/local/xcodegen
+            sudo ln -sf /usr/local/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          fi
+          cmake --version
+          ninja --version
+          meson --version
+          xcodegen --version
       - name: Install vcpkg
         run: |
           git clone https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
