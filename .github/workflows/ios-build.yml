@@ -1,0 +1,54 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install tools
+        run: brew install cmake ninja meson pkgconf xcodegen glslang
+      - name: Fetch MoltenVK and Vulkan headers
+        run: |
+          ./scripts/build/ios/fetch-moltenvk.sh
+          mkdir -p "$HOME/VulkanSDK/macOS/include" "$HOME/VulkanSDK/macOS/lib"
+          curl -fL -o /tmp/vh.tar.gz https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.313.tar.gz
+          tar -xzf /tmp/vh.tar.gz -C /tmp
+          cp -R /tmp/Vulkan-Headers-1.4.313/include/vulkan "$HOME/VulkanSDK/macOS/include/"
+          cp -R /tmp/Vulkan-Headers-1.4.313/include/vk_video "$HOME/VulkanSDK/macOS/include/" || true
+          ln -s "$HOME/GeneralsX/MoltenVK/MoltenVK/MoltenVK/static/MoltenVK.xcframework" "$HOME/VulkanSDK/macOS/lib/MoltenVK.xcframework"
+          ls "$HOME/VulkanSDK/macOS/lib/MoltenVK.xcframework/ios-arm64/"
+      - name: Configure
+        env:
+          VULKAN_SDK: /Users/runner/VulkanSDK/macOS
+        run: |
+          echo "VCPKG_INSTALLATION_ROOT=$VCPKG_INSTALLATION_ROOT"
+          export VCPKG_ROOT="${VCPKG_INSTALLATION_ROOT:-/usr/local/share/vcpkg}"
+          cmake --preset ios-vulkan
+      - name: Build engine
+        env:
+          VULKAN_SDK: /Users/runner/VulkanSDK/macOS
+        run: cmake --build build/ios-vulkan --target z_generals -j 3
+      - name: Package unsigned IPA
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("scripts/build/ios/package-ios-zh.sh")
+          s = p.read_text()
+          s = s.replace("-allowProvisioningUpdates build", "CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build")
+          s = s.replace('codesign -d --entitlements - --xml "${SHELL_APP}" > "${ENTITLEMENTS}" 2>/dev/null',
+                        'printf \'<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>\' > "${ENTITLEMENTS}"')
+          p.write_text(s)
+          PY
+          GX_SIGN_IDENTITY="-" GX_BUNDLE_ID="com.anas.generalszh" ./scripts/build/ios/package-ios-zh.sh --dev
+          mkdir -p Payload
+          cp -R build/ios-package/GeneralsXZH.app Payload/
+          zip -qry GeneralsZH-unsigned.ipa Payload
+          ls -lh GeneralsZH-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GeneralsZH-unsigned-ipa
+          path: GeneralsZH-unsigned.ipa
